@@ -223,10 +223,17 @@ async function doLogin() {
   document.getElementById('li-id').classList.remove('invalid');
   showLoader();
   try {
-    var response = await fetch('api?action=login', {
-      method:'POST', headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({student_id:id,password:pw})
-    });
+    var response = await fetch('https://plsp-one-nt6i.onrender.com/api?action=login', {
+    method: 'POST',
+    credentials: 'include',
+    headers: {
+        'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+        student_id: id,
+        password: pw
+    })
+});
     var data = await response.json();
     if (!response.ok || !data.success) throw new Error(data.message || 'Incorrect Student ID or password.');
     curUser = data.user;
@@ -1117,7 +1124,6 @@ async function saveEditProfile() {
   var saveBtn = document.getElementById('ep-save');
   saveBtn.disabled = true; saveBtn.textContent = 'Saving...';
   try {
-    // Node.js/MySQL endpoint saves the profile in the SQL database.
     var response = await fetch('https://plsp-one-nt6i.onrender.com/api?action=update_profile', {
     method: 'POST',
     credentials: 'include',
