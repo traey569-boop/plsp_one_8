@@ -9,8 +9,7 @@ const path = require('path');
 
 const app = express();
 
-// Render provides PORT automatically.
-// Aiven's database port belongs in DB_PORT.
+
 const PORT = Number(process.env.PORT || 3000);
 
 const DB_HOST = process.env.DB_HOST;
@@ -24,30 +23,29 @@ const FRONTEND_URL = process.env.FRONTEND_URL || '';
 app.disable('x-powered-by');
 app.use(express.json({ limit: '20kb' }));
 
-// Allow your frontend to communicate with this backend.
-const allowedOrigins = FRONTEND_URL
-    .split(',')
-    .map(origin => origin.trim())
-    .filter(Boolean);
+
+const allowedOrigins = [
+    'https://traey569-boop.github.io'
+];
 
 app.use(cors({
     origin: (origin, callback) => {
-        // Requests without an Origin header include same-origin requests.
         if (!origin || allowedOrigins.includes(origin)) {
             return callback(null, true);
         }
+
         return callback(new Error('Origin not allowed by CORS'));
     },
     credentials: true
 }));
 
-// Check that required database settings exist.
+
 if (!DB_HOST || !DB_USER || !DB_PASSWORD || !DB_NAME || !SESSION_SECRET) {
     console.error('Missing required environment variables.');
     process.exit(1);
 }
 
-// Aiven PostgreSQL connection.
+
 const pool = new Pool({
     host: DB_HOST,
     port: DB_PORT,
@@ -55,8 +53,7 @@ const pool = new Pool({
     password: DB_PASSWORD,
     database: DB_NAME,
     ssl: {
-        // TLS encryption enabled. For certificate verification,
-        // configure Aiven's CA certificate instead.
+       
         rejectUnauthorized: false
     },
     max: 10,
@@ -64,7 +61,7 @@ const pool = new Pool({
     connectionTimeoutMillis: 15000
 });
 
-// Store login sessions in PostgreSQL instead of memory.
+
 const sessionStore = new PgSession({
     pool: pool,
     tableName: 'user_sessions',
