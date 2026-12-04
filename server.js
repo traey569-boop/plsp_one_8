@@ -9,42 +9,31 @@ const path = require('path');
 
 const app = express();
 
-
 const PORT = Number(process.env.PORT || 3000);
-
 const DB_HOST = process.env.DB_HOST;
 const DB_PORT = Number(process.env.DB_PORT || 5432);
 const DB_USER = process.env.DB_USER;
 const DB_PASSWORD = process.env.DB_PASSWORD;
 const DB_NAME = process.env.DB_NAME;
 const SESSION_SECRET = process.env.SESSION_SECRET;
-const FRONTEND_URL = process.env.FRONTEND_URL || '';
+
+const FRONTEND_URL =
+    process.env.FRONTEND_URL || 'https://traey569-boop.github.io';
 
 app.disable('x-powered-by');
+app.set('trust proxy', 1);
+
 app.use(express.json({ limit: '20kb' }));
 
-
-const allowedOrigins = [
-    'https://traey569-boop.github.io'
-];
-
 app.use(cors({
-    origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
-            return callback(null, true);
-        }
-
-        return callback(new Error('Origin not allowed by CORS'));
-    },
+    origin: FRONTEND_URL,
     credentials: true
 }));
-
 
 if (!DB_HOST || !DB_USER || !DB_PASSWORD || !DB_NAME || !SESSION_SECRET) {
     console.error('Missing required environment variables.');
     process.exit(1);
 }
-
 
 const pool = new Pool({
     host: DB_HOST,
@@ -53,7 +42,6 @@ const pool = new Pool({
     password: DB_PASSWORD,
     database: DB_NAME,
     ssl: {
-       
         rejectUnauthorized: false
     },
     max: 10,
@@ -61,15 +49,11 @@ const pool = new Pool({
     connectionTimeoutMillis: 15000
 });
 
-
 const sessionStore = new PgSession({
-    pool: pool,
+    pool,
     tableName: 'user_sessions',
     createTableIfMissing: true
 });
-
-const isProduction = process.env.NODE_ENV === 'production';
-const isCrossSite = isProduction && allowedOrigins.length > 0;
 
 app.use(session({
     name: 'plsp.sid',
@@ -80,8 +64,8 @@ app.use(session({
     cookie: {
         maxAge: 8 * 60 * 60 * 1000,
         httpOnly: true,
-        secure: isProduction,
-        sameSite: isCrossSite ? 'none' : 'lax'
+        secure: true,
+        sameSite: 'none'
     }
 }));
 
@@ -92,7 +76,6 @@ function sendError(res, status, message) {
     });
 }
 
-// API: REGISTER, LOGIN, UPDATE PROFILE, LOGOUT
 app.post('/api', async (req, res) => {
     const action = String(req.query.action || '');
     const data = req.body || {};
@@ -104,9 +87,7 @@ app.post('/api', async (req, res) => {
             const name = String(data.name || '').trim();
             const course = String(data.course || '').trim();
             const year = String(data.year_level || '').trim();
-            const section = String(data.section || 'A')
-                .trim()
-                .toUpperCase();
+            const section = String(data.section || 'A').trim().toUpperCase();
             const password = String(data.password || '');
 
             if (
@@ -117,24 +98,16 @@ app.post('/api', async (req, res) => {
                 password.length < 6 ||
                 section.length > 3
             ) {
-                return sendError(
-                    res,
-                    422,
-                    'Please check your details. Student ID must be YY-NNNNN and password must be at least 6 characters.'
-                );
+                return sendError(res, 422, 'Please check your registration details.');
             }
 
             const existing = await pool.query(
-                'SELECT student_id FROM students WHERE student_id = $1 LIMIT 1',
+                'SELECT student_id FROM students WHERE student_id = $1',
                 [id]
             );
 
             if (existing.rows.length > 0) {
-                return sendError(
-                    res,
-                    409,
-                    'This Student ID is already registered.'
-                );
+                return sendError(res, 409, 'This Student ID is already registered.');
             }
 
             const passwordHash = await bcrypt.hash(password, 12);
@@ -172,18 +145,13 @@ app.post('/api', async (req, res) => {
                 !student ||
                 !(await bcrypt.compare(password, student.password_hash))
             ) {
-                return sendError(
-                    res,
-                    401,
-                    'Incorrect Student ID or password.'
-                );
+                return sendError(res, 401, 'Incorrect Student ID or password.');
             }
 
-            // Create a fresh session after successful login.
             await new Promise((resolve, reject) => {
                 req.session.regenerate(err => {
-                    if (err) return reject(err);
-                    resolve();
+                    if (err) reject(err);
+                    else resolve();
                 });
             });
 
@@ -209,10 +177,8 @@ app.post('/api', async (req, res) => {
 
             const name = String(data.name || '').trim();
             const course = String(data.course || '').trim();
-            const year = String(data.year || '').trim();
-            const section = String(data.section || 'A')
-                .trim()
-                .toUpperCase();
+            const year = String(data.year_level || data.year || '').trim();
+            const section = String(data.section || 'A').trim().toUpperCase();
 
             if (
                 name.length < 2 ||
@@ -220,11 +186,7 @@ app.post('/api', async (req, res) => {
                 !['1st Year', '2nd Year', '3rd Year', '4th Year'].includes(year) ||
                 section.length > 3
             ) {
-                return sendError(
-                    res,
-                    422,
-                    'Please enter valid profile details.'
-                );
+                return sendError(res, 422, 'Please enter valid profile details.');
             }
 
             await pool.query(
@@ -257,7 +219,12 @@ app.post('/api', async (req, res) => {
                     return sendError(res, 500, 'Could not log out.');
                 }
 
-                res.clearCookie('plsp.sid');
+                res.clearCookie('plsp.sid', {
+                    httpOnly: true,
+                    secure: true,
+                    sameSite: 'none'
+                });
+
                 return res.json({ success: true });
             });
         }
@@ -265,32 +232,26 @@ app.post('/api', async (req, res) => {
         return sendError(res, 404, 'Unknown API action.');
 
     } catch (err) {
-        console.error('API error:', err.message);
+        console.error('API error:', err);
 
         if (err.code === '23505') {
-            return sendError(
-                res,
-                409,
-                'This Student ID is already registered.'
-            );
+            return sendError(res, 409, 'This Student ID is already registered.');
         }
 
-        return sendError(
-            res,
-            500,
-            'Server or database error. Check your Aiven settings and database tables.'
-        );
+        return sendError(res, 500, 'Server or database error.');
     }
 });
 
-// Serve your website files.
+app.get('/health', (req, res) => {
+    res.json({ success: true, message: 'PLSP ONE server is running.' });
+});
+
 app.use(express.static(path.join(__dirname)));
 
 app.get(/.*/, (req, res) => {
     res.sendFile(path.join(__dirname, 'index.html'));
 });
 
-// Test the database before starting the server.
 async function startServer() {
     try {
         const result = await pool.query('SELECT NOW()');
