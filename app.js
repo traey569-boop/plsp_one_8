@@ -10,7 +10,7 @@
    API CONFIGURATION
    ===================================================== */
 
-var API_BASE = 'https://plsp-one-nt6i.onrender.com';
+var API_BASE = 'https://plsp-one-8.onrender.com';
 
 async function apiRequest(action, body) {
   var options = {
